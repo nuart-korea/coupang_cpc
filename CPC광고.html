@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>쿠팡 CPC 광고 분석 v1</title>
+    <!-- CSV 파싱 라이브러리 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <!-- 엑셀(XLSX) 파싱 라이브러리 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root {
+            --primary-color: #e60012; /* 쿠팡 레드 */
+            --primary-light: #fff0f1;
+            --border-color: #e0e0e0;
+            --bg-color: #f5f7f8;
+            --hover-color: #fce8e9;
+        }
+        body {
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: var(--bg-color);
+            color: #333;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+        h1 {
+            color: #1a1a1a;
+            font-size: 24px;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .description {
+            color: #666;
+            margin-bottom: 24px;
+            line-height: 1.5;
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            
+            /* [수정] 오른쪽 테두리 제거 (왼쪽에만 포인트 유지) */
+            border-left: 4px solid var(--primary-color);
+            border-right: none; 
+        }
+        .upload-area {
+            display: block;
+            border: 2px dashed #ccc;
+            padding: 40px;
+            text-align: center;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            background: #fafafa;
+            
+            user-select: none;
+            outline: none; 
+            -webkit-tap-highlight-color: transparent;
+        }
+        .upload-area:hover, .upload-area:focus-within {
+            border-color: var(--primary-color);
+            background: var(--primary-light);
+        }
+        #fileInput {
+            display: none;
+        }
+        
+        /* Table Styles */
+        .table-container {
+            overflow-x: auto;
+            margin-top: 20px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            display: none;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+        }
+        th, td {
+            padding: 12px 15px;
+            border-bottom: 1px solid var(--border-color);
+            text-align: left;
+            vertical-align: middle;
+        }
+        th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #444;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            border-bottom: 2px solid #ddd;
+        }
+        
+        /* Arrow Alignment & Bug Fix */
+        .arrow-cell {
+            width: 50px;
+            text-align: center !important;
+            vertical-align: middle !important;
+            padding: 12px 0 !important;
+        }
+        .toggle-icon {
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            transition: transform 0.2s ease, background-color 0.2s;
+            color: #888;
+            font-size: 12px;
+        }
+        tr.campaign-row:hover .toggle-icon {
+            background-color: rgba(0,0,0,0.05);
+            color: #333;
+        }
+        tr.campaign-row.active .toggle-icon {
+            transform: rotate(90deg);
+            color: var(--primary-color);
+            background-color: var(--primary-light);
+        }
+
+        /* Accordion Styles */
+        tr.campaign-row {
+            cursor: pointer;
+            background-color: white;
+            transition: background-color 0.2s;
+            border-bottom: 1px solid #eee;
+            user-select: none; 
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+        }
+        tr.campaign-row:focus, tr.campaign-row:active, tr.campaign-row:focus-visible {
+            outline: none !important;
+        }
+        tr.campaign-row:hover {
+            background-color: var(--primary-light);
+        }
+        tr.campaign-row.active {
+            background-color: var(--hover-color);
+            border-bottom: 2px solid var(--primary-color);
+        }
+        tr.detail-row {
+            display: none;
+            background-color: #fafafa;
+        }
+        tr.detail-row.show {
+            display: table-row;
+        }
+
+        .detail-table {
+            width: 98%;
+            margin: 10px auto;
+            border: 1px solid #ddd;
+            background: white;
+            border-radius: 4px;
+        }
+        .detail-table th {
+            background-color: #eee;
+            color: #555;
+            font-size: 12px;
+            padding: 8px;
+            text-align: center;
+        }
+        .detail-table td {
+            font-size: 12px;
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .num {
+            text-align: right;
+            font-family: 'Roboto Mono', monospace;
+        }
+        .high-roas { color: #d32f2f; font-weight: bold; }
+        .good-roas { color: #03c75a; font-weight: bold; }
+        .loading { display: none; text-align: center; padding: 20px; font-weight: bold; color: #666; }
+        
+        .summary-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+            display: none;
+        }
+        .card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            border: 1px solid #eee;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.03);
+        }
+        .card h3 { margin: 0 0 10px 0; font-size: 14px; color: #888; }
+        .card .value { font-size: 24px; font-weight: bold; color: #333; }
+        
+        .download-btn {
+            /* [수정] 왼쪽 정렬로 변경 */
+            display: none; /* JS에서 block으로 변경 시 width: fit-content와 조합 */
+            width: fit-content;
+            margin-right: auto; /* 왼쪽 정렬 (margin-left auto 제거) */
+            margin-bottom: 20px; /* 하단 여백 확보 */
+            
+            background-color: #444;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 4px;
+            text-decoration: none;
+            font-size: 14px;
+            cursor: pointer;
+            border: none;
+            font-weight: bold;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: background-color 0.2s;
+        }
+        .download-btn:hover { background-color: #222; }
+        
+        .badge {
+            display: inline-block;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            background: #eee;
+            color: #666;
+            margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>🚀 쿠팡 CPC 광고 분석 v1</h1>
+    <div class="description">
+        <strong>업데이트 사항</strong><br>
+        1. <strong>UI 버그 수정:</strong> 업로드 영역이 왼쪽으로 쏠리거나 클릭 시 점선이 생기는 현상을 해결했습니다.<br>
+        2. <strong>엑셀 다운로드:</strong> 버튼 클릭 시 [캠페인명 > 상품명 > 옵션ID] 상세 데이터를 다운로드합니다.<br>
+        3. <strong>데이터 기준:</strong> 전체 기간 합계 / 총 전환매출액(1일) 단독 사용 (중복 제거).
+    </div>
+
+    <label class="upload-area" for="fileInput">
+        <div style="font-size: 40px; margin-bottom: 10px;">📂</div>
+        <div style="font-size: 18px; font-weight: bold; margin-bottom: 5px;">여기를 클릭하여 파일(CSV, XLSX)을 업로드하세요</div>
+        <input type="file" id="fileInput" accept=".csv, .xlsx, .xls" />
+    </label>
+
+    <div id="loading" class="loading">데이터 분석 및 그룹화 중입니다...</div>
+    
+    <!-- 엑셀 다운로드 버튼 (초기엔 숨김) -->
+    <button id="downloadBtn" class="download-btn" onclick="downloadCSV()">📥 상세 분석 결과 엑셀 다운로드</button>
+
+    <div id="summaryArea" class="summary-cards"></div>
+
+    <div id="resultContainer" class="table-container"> <!-- ID 추가 및 초기 숨김 -->
+        <table id="resultTable">
+            <thead>
+                <tr>
+                    <th class="arrow-cell"></th> <!-- 정렬 맞춤용 클래스 적용 -->
+                    <th>캠페인명</th>
+                    <th class="num">캠페인 총 광고비</th>
+                    <th class="num">캠페인 총 매출</th>
+                    <th class="num">총 ROAS</th>
+                    <th class="num">상품 수</th>
+                </tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let campaignData = {}; // 그룹화된 데이터 저장
+    let flatDataForDownload = []; // 다운로드용 평탄화 데이터
+
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        document.getElementById('loading').style.display = 'block';
+        document.getElementById('resultContainer').style.display = 'none'; // [수정] 로딩 중 테이블 숨김
+        document.querySelector('#resultTable tbody').innerHTML = ''; // 초기화
+        
+        const fileName = file.name.toLowerCase();
+
+        if (fileName.endsWith('.csv')) {
+            Papa.parse(file, {
+                header: true,
+                skipEmptyLines: true,
+                complete: function(results) {
+                    processData(results.data);
+                }
+            });
+        } 
+        else if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls')) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, {type: 'array'});
+                const firstSheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[firstSheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, {raw: false});
+                processData(jsonData);
+            };
+            reader.readAsArrayBuffer(file);
+        } else {
+            alert('지원하지 않는 파일 형식입니다.');
+        }
+    });
+
+    function parseCurrency(val) {
+        if (!val) return 0;
+        if (typeof val === 'number') return val;
+        return parseFloat(val.toString().replace(/,/g, '')) || 0;
+    }
+
+    function processData(data) {
+        campaignData = {};
+        let totalCostAll = 0;
+        let totalRevAll = 0;
+
+        data.forEach(row => {
+            // 캠페인 ID/명 확인
+            const campaignName = row['캠페인명'];
+            if (!campaignName) return;
+
+            // 데이터 추출
+            const productName = row['광고전환매출발생 상품명'] || '(상품명 없음)';
+            const optionId = row['광고전환매출발생 옵션ID'] || '-';
+            const cost = parseCurrency(row['광고비']);
+            
+            // [데이터 기준 유지] '총 전환매출액(1일)' 값만 단독 사용
+            const revenue = parseCurrency(row['총 전환매출액(1일)']);
+
+            // 1. 캠페인 레벨 초기화
+            if (!campaignData[campaignName]) {
+                campaignData[campaignName] = {
+                    name: campaignName,
+                    totalCost: 0,
+                    totalRevenue: 0,
+                    items: {} // 상품별 그룹화 (Product + Option ID 기준)
+                };
+            }
+
+            // 2. 캠페인 합계 누적
+            campaignData[campaignName].totalCost += cost;
+            campaignData[campaignName].totalRevenue += revenue;
+
+            // 3. 아이템(옵션) 레벨 초기화 및 누적
+            // 키를 상품명+옵션ID로 설정하여 동일 옵션 합산
+            const itemKey = `${productName}|${optionId}`;
+            
+            if (!campaignData[campaignName].items[itemKey]) {
+                campaignData[campaignName].items[itemKey] = {
+                    productName: productName,
+                    optionId: optionId,
+                    cost: 0,
+                    revenue: 0
+                };
+            }
+            
+            campaignData[campaignName].items[itemKey].cost += cost;
+            campaignData[campaignName].items[itemKey].revenue += revenue;
+
+            // 전체 통계 누적
+            totalCostAll += cost;
+            totalRevAll += revenue;
+        });
+
+        renderUI(totalCostAll, totalRevAll);
+        document.getElementById('loading').style.display = 'none';
+    }
+
+    function renderUI(totalCost, totalRev) {
+        // 1. 상단 요약 카드
+        const totalRoas = totalCost === 0 ? 0 : (totalRev / totalCost) * 100;
+        const summaryHtml = `
+            <div class="card">
+                <h3>분석된 캠페인 수</h3>
+                <div class="value">${Object.keys(campaignData).length}개</div>
+            </div>
+            <div class="card">
+                <h3>총 광고비</h3>
+                <div class="value">${Math.round(totalCost).toLocaleString()}원</div>
+            </div>
+            <div class="card">
+                <h3>총 매출</h3>
+                <div class="value">${Math.round(totalRev).toLocaleString()}원</div>
+            </div>
+            <div class="card">
+                <h3>전체 평균 ROAS</h3>
+                <div class="value" style="color: ${totalRoas >= 200 ? '#e60012' : '#333'}">
+                    ${totalRoas.toFixed(2)}%
+                </div>
+            </div>
+        `;
+        document.getElementById('summaryArea').innerHTML = summaryHtml;
+        document.getElementById('summaryArea').style.display = 'grid';
+
+        // 2. 테이블 렌더링
+        const tbody = document.querySelector('#resultTable tbody');
+        tbody.innerHTML = '';
+        flatDataForDownload = []; // 다운로드 데이터 초기화
+
+        // 캠페인 정렬 (매출 높은 순)
+        const sortedCampaigns = Object.values(campaignData).sort((a, b) => b.totalRevenue - a.totalRevenue);
+
+        sortedCampaigns.forEach((camp, index) => {
+            const campRoas = camp.totalCost === 0 ? 0 : (camp.totalRevenue / camp.totalCost) * 100;
+            const items = Object.values(camp.items).sort((a, b) => b.revenue - a.revenue); // 아이템 매출순 정렬
+            const rowId = `row-${index}`;
+
+            // 캠페인 ROAS 스타일
+            let roasClass = '';
+            if (campRoas >= 500) roasClass = 'high-roas';
+            else if (campRoas >= 200) roasClass = 'good-roas';
+
+            // Parent Row (Campaign)
+            const tr = document.createElement('tr');
+            tr.className = 'campaign-row';
+            tr.onclick = () => toggleRow(rowId, tr);
+            tr.innerHTML = `
+                <td class="arrow-cell"><span class="toggle-icon">▶</span></td>
+                <td><strong>${camp.name}</strong> <span class="badge">${items.length}개 옵션</span></td>
+                <td class="num">${Math.round(camp.totalCost).toLocaleString()}</td>
+                <td class="num">${Math.round(camp.totalRevenue).toLocaleString()}</td>
+                <td class="num ${roasClass}">${campRoas.toFixed(2)}%</td>
+                <td class="num">${items.length}</td>
+            `;
+            tbody.appendChild(tr);
+
+            // Child Row (Detail Table)
+            const detailTr = document.createElement('tr');
+            detailTr.id = rowId;
+            detailTr.className = 'detail-row';
+            
+            let detailHtml = `
+                <td colspan="6" style="padding: 0; border: none;">
+                    <div style="padding: 15px; background-color: #f9f9f9;">
+                        <table class="detail-table">
+                            <thead>
+                                <tr>
+                                    <th>전환발생 상품명</th>
+                                    <th>전환발생 옵션ID</th>
+                                    <th style="text-align:right;">광고비</th>
+                                    <th style="text-align:right;">총 전환매출액</th>
+                                    <th style="text-align:right;">ROAS</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+            `;
+
+            items.forEach(item => {
+                const itemRoas = item.cost === 0 ? 0 : (item.revenue / item.cost) * 100;
+                let itemRoasClass = '';
+                if (itemRoas >= 500) itemRoasClass = 'high-roas';
+                else if (itemRoas >= 200) itemRoasClass = 'good-roas';
+
+                detailHtml += `
+                    <tr>
+                        <td title="${item.productName}">${item.productName}</td>
+                        <td style="text-align:center;">${item.optionId}</td>
+                        <td class="num">${Math.round(item.cost).toLocaleString()}</td>
+                        <td class="num">${Math.round(item.revenue).toLocaleString()}</td>
+                        <td class="num ${itemRoasClass}">${itemRoas.toFixed(2)}%</td>
+                    </tr>
+                `;
+
+                // [엑셀 다운로드용 데이터 적재]
+                flatDataForDownload.push({
+                    '캠페인명': camp.name,
+                    '전환발생 상품명': item.productName,
+                    '전환발생 옵션ID': item.optionId,
+                    '광고비': Math.round(item.cost),
+                    '총 전환매출액': Math.round(item.revenue),
+                    'ROAS(%)': parseFloat(itemRoas.toFixed(2)) // 엑셀에서 숫자로 인식되도록 변환
+                });
+            });
+
+            detailHtml += `</tbody></table></div></td>`;
+            detailTr.innerHTML = detailHtml;
+            tbody.appendChild(detailTr);
+        });
+
+        document.getElementById('downloadBtn').style.display = 'block';
+        document.getElementById('resultContainer').style.display = 'block'; // [수정] 분석 완료 후 테이블 표시
+    }
+
+    function toggleRow(rowId, triggerRow) {
+        const detailRow = document.getElementById(rowId);
+        
+        if (detailRow.classList.contains('show')) {
+            detailRow.classList.remove('show');
+            triggerRow.classList.remove('active');
+        } else {
+            detailRow.classList.add('show');
+            triggerRow.classList.add('active');
+        }
+    }
+
+    function downloadCSV() {
+        if (flatDataForDownload.length === 0) {
+            alert("다운로드할 데이터가 없습니다.");
+            return;
+        }
+        
+        // 엑셀 시트 생성
+        const ws = XLSX.utils.json_to_sheet(flatDataForDownload);
+        
+        // 컬럼 너비 자동 조정 (대략적인 값)
+        const wscols = [
+            {wch: 30}, // 캠페인명
+            {wch: 40}, // 상품명
+            {wch: 15}, // 옵션ID
+            {wch: 12}, // 광고비
+            {wch: 12}, // 매출액
+            {wch: 10}  // ROAS
+        ];
+        ws['!cols'] = wscols;
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "상세_ROAS_분석");
+        
+        // 파일 다운로드 실행
+        XLSX.writeFile(wb, "쿠팡_광고성과분석_상세.xlsx");
+    }
+</script>
+
+</body>
+</html>
